@@ -1,0 +1,57 @@
+{
+  "name": "powerlight-erp",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "postinstall": "prisma generate --schema api/prisma/schema.prisma",
+    "dev": "concurrently -k -n api,web \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "TSX_TSCONFIG_PATH=api/tsconfig.json node --env-file-if-exists=.env --import tsx api/src/main.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "tsc -p api/tsconfig.json && tsc -p tools/tsconfig.json && tsc -p web/tsconfig.json && vite build --config web/vite.config.ts",
+    "start": "node --env-file-if-exists=.env api/dist/main.js",
+    "db:migrate": "prisma migrate deploy --schema api/prisma/schema.prisma",
+    "db:admin": "node --env-file-if-exists=.env --import tsx tools/admin.ts",
+    "db:demo": "node --env-file-if-exists=.env --import tsx tools/demo.ts",
+    "import:legacy": "node --env-file-if-exists=.env --import tsx tools/import-legacy.ts",
+    "test:functional": "bash test/functional.sh",
+    "test:smoke": "node test/smoke.mjs",
+    "test": "TSX_TSCONFIG_PATH=api/tsconfig.json node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/jwt": "^11.0.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "@prisma/client": "6.19.3",
+    "@tanstack/react-table": "^8.21.3",
+    "axios": "^1.13.0",
+    "bcryptjs": "^3.0.3",
+    "helmet": "^8.1.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-hook-form": "^7.63.0",
+    "react-router-dom": "^7.9.0",
+    "recharts": "^3.3.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "concurrently": "^9.2.0",
+    "prisma": "6.19.3",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.7"
+  }
+}

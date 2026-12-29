@@ -1,0 +1,424 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  CLERK
+  VIEWER
+}
+
+enum Direction {
+  INCOMING
+  OUTGOING
+}
+
+enum DocumentKind {
+  QUOTATION
+  SALES_ORDER
+  DELIVERY_ORDER
+  REQUISITION
+  PURCHASE_ORDER
+  GOODS_RECEIPT
+  INVOICE
+  PAYMENT
+  EXPENSE
+}
+
+enum DocumentStatus {
+  DRAFT
+  PENDING_APPROVAL
+  RECORDED
+  APPROVED
+  VOID
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(VIEWER)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  memberships  ProjectMember[]
+  sessions     Session[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Company {
+  id         String   @id @default(uuid())
+  name       String
+  category   String   @default("Both")
+  email      String?
+  phone      String?
+  address    String?
+  notes      String?
+  archived   Boolean  @default(false)
+  legacyKey  String?  @unique
+  createdAt  DateTime @default(now())
+  projects   Project[]
+  documents  Document[]
+  @@index([name])
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  reference   String
+  name        String
+  status      String   @default("In progress")
+  value       Decimal? @db.Decimal(20, 2)
+  startDate   DateTime? @db.Date
+  endDate     DateTime? @db.Date
+  address     String?
+  description String?
+  archived    Boolean  @default(false)
+  legacyKey   String?  @unique
+  companyId   String?
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  jobs        Job[]
+  documents   Document[]
+  memberships ProjectMember[]
+  costs       ProjectCost[]
+  attachments Attachment[]
+  @@index([reference])
+  @@index([companyId])
+}
+
+model ProjectMember {
+  projectId String
+  userId    String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([projectId, userId])
+  @@index([userId])
+}
+
+model Job {
+  id            String    @id @default(uuid())
+  projectId     String?
+  project       Project?  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  parentId      String?
+  parent        Job?      @relation("JobTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children      Job[]     @relation("JobTree")
+  reference     String?
+  boq           String?
+  name          String
+  description   String?
+  unit          String?
+  quantity      Decimal?  @db.Decimal(20, 6)
+  cost          Decimal?  @db.Decimal(20, 2)
+  claimed       Decimal?  @db.Decimal(20, 2)
+  progress      Decimal   @default(0) @db.Decimal(7, 3)
+  status        String    @default("In progress")
+  archived      Boolean   @default(false)
+  legacyKey     String?   @unique
+  documentLinks JobDocument[]
+  attachments   Attachment[]
+  @@index([projectId, parentId])
+}
+
+model ProjectCost {
+  id          String   @id @default(uuid())
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  name        String
+  description String?
+  amount      Decimal? @db.Decimal(20, 2)
+  archived    Boolean  @default(false)
+  legacyKey   String?  @unique
+  @@index([projectId])
+}
+
+model Document {
+  id              String         @id @default(uuid())
+  number          String
+  kind            DocumentKind
+  direction       Direction
+  status          DocumentStatus @default(DRAFT)
+  date            DateTime?      @db.Date
+  dueDate         DateTime?      @db.Date
+  currency        String         @default("MYR") @db.VarChar(3)
+  companyId       String?
+  company         Company?       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  projectId       String?
+  project         Project?       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  sourceId        String?
+  source          Document?      @relation("DocumentChain", fields: [sourceId], references: [id], onDelete: Restrict)
+  successors      Document[]     @relation("DocumentChain")
+  sourceReference String?
+  deliveryNumber  String?
+  deliveryDate    DateTime?      @db.Date
+  subtotal        Decimal?       @db.Decimal(20, 2)
+  shipping        Decimal        @default(0) @db.Decimal(20, 2)
+  discount        Decimal        @default(0) @db.Decimal(20, 2)
+  deposit         Decimal        @default(0) @db.Decimal(20, 2)
+  tax             Decimal        @default(0) @db.Decimal(20, 2)
+  total           Decimal?       @db.Decimal(20, 2)
+  notes           String?
+  terms           String?
+  legacyKey       String?        @unique
+  legacyStatus    String?
+  legacyTotal     String?
+  archived        Boolean        @default(false)
+  version         Int            @default(1)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  lines           DocumentLine[]
+  approvals       Approval[]
+  jobs            JobDocument[]
+  attachments     Attachment[]
+  stockMovements  StockMovement[]
+  posting         Journal?
+  @@index([kind, direction, date])
+  @@index([companyId, number])
+  @@index([projectId, date])
+  @@index([sourceId, kind, status])
+}
+
+model DocumentLine {
+  id          String   @id @default(uuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position    Int
+  description String
+  unit        String?
+  boq         String?
+  itemCode    String?
+  quantity    Decimal? @db.Decimal(20, 6)
+  unitPrice   Decimal? @db.Decimal(20, 6)
+  amount      Decimal? @db.Decimal(20, 2)
+  legacyKey   String?  @unique
+  @@unique([documentId, position])
+}
+
+model JobDocument {
+  jobId      String
+  documentId String
+  groupNo   Int      @default(0)
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  @@id([jobId, documentId, groupNo])
+  @@index([documentId])
+}
+
+model Approval {
+  id         String   @id @default(uuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  actor      String?
+  decision   String
+  note       String?
+  occurredAt DateTime?
+  legacyKey  String?  @unique
+  @@index([documentId, occurredAt])
+}
+
+model Attachment {
+  id          String    @id @default(uuid())
+  documentId  String?
+  document    Document? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  projectId   String?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  jobId       String?
+  job         Job?      @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  name        String
+  category    String?
+  mediaType   String?
+  size        Int?
+  storageKey  String?
+  legacyKey   String?   @unique
+  createdAt   DateTime  @default(now())
+  @@index([documentId])
+  @@index([projectId])
+  @@index([jobId])
+}
+
+model AuditEvent {
+  id          String   @id @default(uuid())
+  entityId    String
+  entity      String
+  action      String
+  actor       String?
+  label       String
+  occurredAt  DateTime @default(now())
+  @@index([entity, entityId, occurredAt])
+}
+
+model ImportRun {
+  id         String   @id @default(uuid())
+  source     String
+  sha256     String
+  counts     Json
+  createdAt  DateTime @default(now())
+  @@unique([source, sha256])
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  code        String
+  name        String
+  unit        String?
+  category    String?
+  description String?
+  archived    Boolean  @default(false)
+  legacyKey   String?  @unique
+  movements   StockMovement[]
+  @@index([code])
+}
+
+model Warehouse {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  movements StockMovement[]
+}
+
+model StockMovement {
+  id          String    @id @default(uuid())
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  documentId  String?
+  document    Document? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  quantity    Decimal   @db.Decimal(20, 6)
+  kind        String
+  note        String?
+  reference   String?
+  date        DateTime? @db.Date
+  legacyKey   String?   @unique
+  @@index([productId, warehouseId, date])
+  @@index([documentId])
+}
+
+model Account {
+  id      String @id @default(uuid())
+  code    String @unique
+  name    String
+  type    String
+  active  Boolean @default(true)
+  entries JournalLine[]
+}
+
+model Journal {
+  id        String   @id @default(uuid())
+  reference String   @unique
+  date      DateTime @db.Date
+  memo      String
+  status    String   @default("Draft")
+  postedAt  DateTime?
+  sourceId  String? @unique
+  source    Document? @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  lines     JournalLine[]
+}
+
+model JournalLine {
+  id        String  @id @default(uuid())
+  journalId String
+  journal   Journal @relation(fields: [journalId], references: [id], onDelete: Cascade)
+  accountId String
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  debit     Decimal @default(0) @db.Decimal(20, 2)
+  credit    Decimal @default(0) @db.Decimal(20, 2)
+  @@index([accountId])
+}
+
+model Department {
+  id        String @id @default(uuid())
+  name      String @unique
+  employees Employee[]
+}
+
+model Employee {
+  id           String @id @default(uuid())
+  code         String @unique
+  name         String
+  email        String?
+  title        String?
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  active       Boolean @default(true)
+  attendance   Attendance[]
+  leave        LeaveRequest[]
+  pay          PayRecord[]
+  @@index([departmentId])
+}
+
+model Attendance {
+  id         String @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  date       DateTime @db.Date
+  status     String
+  hours      Decimal? @db.Decimal(5, 2)
+  note       String?
+  @@unique([employeeId, date])
+}
+
+model LeaveRequest {
+  id         String @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  startDate  DateTime @db.Date
+  endDate    DateTime @db.Date
+  category   String
+  status     String @default("Pending")
+  note       String?
+  decidedAt  DateTime?
+  @@index([employeeId, startDate, endDate])
+}
+
+model PayRecord {
+  id         String @id @default(uuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  period     DateTime @db.Date
+  gross      Decimal @db.Decimal(20, 2)
+  deductions Decimal @db.Decimal(20, 2)
+  net        Decimal @db.Decimal(20, 2)
+  status     String @default("Draft")
+  note       String?
+  finalizedAt DateTime?
+  @@unique([employeeId, period])
+}
+
+model InvoiceIntake {
+  id String @id @default(uuid())
+  name String
+  kind DocumentKind @default(INVOICE)
+  direction Direction @default(INCOMING)
+  storageKey String @unique
+  mediaType String
+  size Int
+  fingerprint String @unique
+  uploaderId String
+  projectId String?
+  status String @default("QUEUED")
+  result Json?
+  error String?
+  attempt Int @default(0)
+  leaseUntil DateTime?
+  version Int @default(1)
+  documentId String? @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status, leaseUntil])
+  @@index([kind, direction, createdAt])
+  @@index([projectId, createdAt])
+}
